@@ -1,116 +1,51 @@
-# Simulador Educativo · Contador Johnson de 8 Bits (Práctica 5)
+# Práctica 5: Contador Johnson de 8 bits
 
-App web interactiva y de alta fidelidad que simula el contador Johnson de 8 bits implementado físicamente en la **Práctica 5** con **solo 2 placas Arduino Uno**, 3 displays de 7 segmentos **F5101AH** (cátodo común) y 7 resistencias limitadoras de $1\text{ k}\Omega$.
+Contador Johnson (anillo torcido) de 8 bits implementado en un **Arduino UNO**, con el conteo en una pantalla **LCD 16x2**. El registro de corrimiento vive en el sketch; el circuito físico son 8 LEDs, un pulsador, un potenciómetro y el LCD.
 
-El diseño sigue una estética **Scientific / Minimal** (estilo datasheet/laboratorio) implementado en **Vite + React 18 + TypeScript (strict) + CSS puro con variables y SVG**.
+**Simulador en línea:** https://ddamianzr.github.io/practica5-contador-johnson/
 
----
+La página incluye la protoboard interactiva con el LCD, el circuito lógico equivalente con flip-flops D, la tabla de estados, la carta de tiempos, la guía de conexiones imprimible y el sketch. Todo sale de un solo modelo (`src/modelo.js`).
 
-## 1. Arquitectura del Hardware y Correspondencia con los Sketches
+## Funcionamiento
 
-El simulador replica con exactitud los códigos `.ino` del laboratorio:
+En cada flanco de reloj: `Q0 ← NOT Q7` y `Qi ← Q(i−1)`. Con 8 flip-flops son 16 estados y el pulso 16 vuelve solo a `00000000`.
 
-```
-┌───────────────────────────┐         Bus de 8 bits (Q0..Q7)         ┌───────────────────────────┐
-│        ARDUINO A          │ ─────────────────────────────────────> │        ARDUINO B          │
-│ (Contador en Software)    │   D2..D9 (A)  ──>  A0..A5, D9, D10 (B) │ (Decodificación + Mux)    │
-│                           │                                        │                           │
-│ • 8 flip-flops D          │          GND Común                     │ • 7 segmentos: D2..D8     │
-│ • Entrada: NOT(Q7) -> D0  │ ─────────────────────────────────────> │ • Cátodos: D11, D12, D13  │
-│ • Pulso CLK: D10          │                                        │ • Multiplexado ~110 Hz    │
-│ • Reset: D11              │                                        │ • Sin transistores        │
-└───────────────────────────┘                                        └─────────────┬─────────────┘
-                                                                                   │
-                                                                         ┌─────────┴─────────┐
-                                                                         │ 3× Displays 7-seg │
-                                                                         │ F5101AH (Cát. C.) │
-                                                                         └───────────────────┘
-```
+| Estado | Q7…Q0 | Decimal | | Estado | Q7…Q0 | Decimal |
+|---|---|---|---|---|---|---|
+| 0 | 00000000 | 0 | | 8 | 11111111 | 255 |
+| 1 | 00000001 | 1 | | 9 | 11111110 | 254 |
+| 2 | 00000011 | 3 | | 10 | 11111100 | 252 |
+| 3 | 00000111 | 7 | | 11 | 11111000 | 248 |
+| 4 | 00001111 | 15 | | 12 | 11110000 | 240 |
+| 5 | 00011111 | 31 | | 13 | 11100000 | 224 |
+| 6 | 00111111 | 63 | | 14 | 11000000 | 192 |
+| 7 | 01111111 | 127 | | 15 | 10000000 | 128 |
 
-1. **`arduino/ArduinoA_Contador_Johnson/`:**
-   - Implementa los 8 flip-flops D (`ff[0..7]`) en la memoria del microcontrolador.
-   - Aplica la retroalimentación Johnson canónica: `entrada = !ff[7]`, desplazando `ff[i] = ff[i-1]` y `ff[0] = entrada`.
-   - Emite el estado por los pines digitales `D2` (Q0) a `D9` (Q7) hacia el bus paralelo.
-   - Genera un pulso visible de reloj en `D10` (CLK) y lee el botón de reinicio con pull-up en `D11`.
-2. **`arduino/ArduinoB_Display_3digitos/`:**
-   - Lee el bus paralelo a través de `A0..A5` (Q0..Q5) y `D9..D10` (Q6..Q7).
-   - Descompone el valor decimal (0–255) en centenas, decenas y unidades con supresión de ceros a la izquierda.
-   - Multiplexa por software los 3 displays conectando los cátodos directamente a sus pines digitales `D11`, `D12` y `D13` (activo en nivel `LOW`, absorbiendo la corriente limitada a ~3 mA por segmento mediante las resistencias de $1\text{ k}\Omega$ en `D2..D8`).
+## Conexiones
 
----
+| Pin | Va a | Nota |
+|---|---|---|
+| 2 | Botón PASO → GND | `INPUT_PULLUP`; cada pulsación es un flanco |
+| 3 … 10 | LEDs Q0 … Q7 | cada LED con 220 Ω a GND |
+| A5 | Cursor del potenciómetro VEL | a la izquierda: reloj manual; al girarlo: automático |
+| A0, A1, A2, A3, 11, 12 | LCD: RS, E, D4, D5, D6, D7 | `LiquidCrystal lcd(A0, A1, A2, A3, 11, 12)`; RW a GND, V0 al potenciómetro de contraste |
+| 13 | LED "L" de la placa | cambia en cada flanco |
 
-## 2. Vistas del Simulador
+El botón RESET de la placa regresa el contador a `00000000`. La guía hoyo por hoyo está en la sección **Armado** de la página (botón *Imprimir guía*).
 
-La aplicación organiza la experimentación en 4 vistas sincronizadas por un único reloj de simulación (`rAF`):
+## Archivos
 
-1. **Circuito Físico (`CircuitView`):**
-   - Esquema técnico de conexiones generado estrictamente desde `docs/hardware.json`.
-   - Visualización de ambas placas Arduino Uno, el bus de 8 líneas, las 7 resistencias y los 3 displays con su numeración física de terminales (pines 1 a 10).
-   - Cables interactivos con color dinámico según nivel lógico (`--signal` en HIGH, `--ink-2` en LOW) e inspección en tooltip.
-   - Herramientas de Pan (arrastrar), Zoom (rueda del ratón) y botón "Ajustar vista".
-2. **Circuito Lógico (`LogicView`):**
-   - Representación esquemática de los 8 flip-flops D en cascada con compuerta inversora NOT IEEE en el lazo superior de regreso ($Q_7 \to D_0$).
-   - Token circular que ilustra el avance y almacenamiento de cada bit en cada flanco.
-   - Mapeo de pines Arduino visible al pasar el cursor o hacer clic para forzar estados de prueba.
-3. **Carta de Tiempos (`TimingView`):**
-   - Diagrama digital de ondas cuadradas para `CLK`, `RST̅`, `Q0..Q7` y `ENTRADA (!Q7)` con ventana de 32 ciclos.
-   - Cursor de inspección instantánea por flanco.
-   - Botones para **Exportar SVG** y **Exportar PNG** a resolución 2x para reportes de laboratorio.
-4. **Display y Tabla de Estados (`DisplayPanel`):**
-   - 3 dígitos de 7 segmentos SVG con geometría hexagonal precisa (tipo display 0.56").
-   - Modo "Ver multiplexado" para observar la persistencia visual al ralentizar la activación individual de cátodos.
-   - Tabla interactiva de los 16 pasos; clic en cualquier fila para saltar inmediatamente a ese estado (`jumpTo`).
+- `arduino/contador_johnson/contador_johnson.ino`: sketch (librería `LiquidCrystal`, incluida en el Arduino IDE; Monitor Serie a 9600 baudios, cada `p` es un pulso).
+- `wokwi/diagram.json`: el mismo hardware para [Wokwi](https://wokwi.com/projects/new/arduino-uno).
+- `src/`: modelo, hardware y contenido de la página. `kit/`: componentes comunes a las 10 prácticas (copia de [practicas-dsd](https://github.com/DDamianZR/practicas-dsd)).
+- `tests/`: `npm test` (Node 20 o superior, sin dependencias).
 
----
+## Pruebas
 
-## 3. Atajos de Teclado y Controles
+`npm test` verifica los 16 estados de la secuencia, el reinicio automático, que entre estados vecinos cambie un solo bit, que el cableado dibujado sea eléctricamente correcto y que el sketch, compilado con g++ contra un Arduino simulado, produzca los mismos LEDs, la misma pantalla y el mismo Monitor Serie que el modelo de la página (se omite si no hay g++).
 
-|            Atajo            | Acción                                                             |
-| :-------------------------: | :----------------------------------------------------------------- |
-|     <kbd>Espacio</kbd>      | Iniciar / Pausar simulación                                        |
-|        <kbd>→</kbd>         | Avanzar exactamente un flanco de reloj (en pausa)                  |
-|        <kbd>R</kbd>         | Reiniciar contador a 0 (equiv. comando `r` / botón D11)            |
-| <kbd>+</kbd> / <kbd>-</kbd> | Aumentar / Disminuir frecuencia del reloj (0.25 a 8.00 Hz)         |
-|        <kbd>T</kbd>         | Alternar tema Claro / Oscuro                                       |
-| <kbd>1</kbd> – <kbd>2</kbd> | Cambiar esquema principal (1: Circuito Físico, 2: Circuito Lógico) |
-|        <kbd>?</kbd>         | Mostrar / Ocultar panel de ayuda de atajos                         |
+Nota sobre el enunciado: el 74HC194 que sugiere es de 4 bits; para 8 bits se necesitan dos en cascada o un 74HC164. Aquí quedan como equivalente teórico.
 
----
+Para verlo en local: `npx serve .` o `python -m http.server` y abrir la dirección que indique (los módulos ES no cargan con `file://`).
 
-## 4. Instalación y Ejecución Local
-
-Requisitos: Node.js 18+ y npm.
-
-```bash
-# 1. Instalar dependencias
-npm install
-
-# 2. Iniciar servidor de desarrollo local
-npm run dev
-
-# 3. Ejecutar suite de pruebas unitarias
-npm test
-
-# 4. Comprobar cobertura de pruebas
-npm run test:cov
-
-# 5. Ejecutar análisis estático (Linter)
-npm run lint
-
-# 6. Formatear código con Prettier
-npm run format
-
-# 7. Compilar para producción (genera carpeta dist/)
-npm run build
-```
-
----
-
-## 5. Verificación de Conformidad (`golden.json`)
-
-El núcleo lógico en `src/core/` valida formalmente:
-
-- Coincidencia bit a bit y decimal en los 16 estados contra `docs/golden.json`.
-- Periodo exacto de 16 estados sin estados espurios partiendo de 0.
-- Variación de exactamente 1 bit por flanco (distancia Hamming unitaria).
-- Supresión de ceros no significativos idéntica a la rutina de multiplexado real.
+Las otras prácticas: https://ddamianzr.github.io/practicas-dsd/
